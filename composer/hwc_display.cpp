@@ -538,6 +538,10 @@ int HWCDisplay::Init() {
   HWCDebugHandler::Get()->GetProperty(DISABLE_FAST_PATH, &disable_fast_path);
   fast_path_enabled_ = !(disable_fast_path == 1);
 
+  int gpu_comp_heavy_video = 0;
+  HWCDebugHandler::Get()->GetProperty(GPU_COMP_HEAVY_VIDEO, &gpu_comp_heavy_video);
+  gpu_comp_heavy_video_ = (gpu_comp_heavy_video == 1);
+
   game_supported_ = display_intf_->GameEnhanceSupported();
 
   DLOGI("Display created with id: %d, game_supported_: %d", UINT32(id_), game_supported_);
@@ -724,6 +728,16 @@ void HWCDisplay::BuildLayerStack() {
     if (layer->input_buffer.flags.secure_display) {
       layer_stack_.flags.secure_present = true;
       is_secure = true;
+    }
+
+    // On targets with one VIG pipe and no inline rotator, downscaled 4K and rotated video
+    // end up on GPU after costly strategy retries, so send them there up front.
+    if (gpu_comp_heavy_video_ && is_video && !is_secure &&
+        (layer->transform.rotation != 0.0f ||
+         (hwc_layer->IsScalingPresent() &&
+          std::max(layer->src_rect.right - layer->src_rect.left,
+                   layer->src_rect.bottom - layer->src_rect.top) >= 3840))) {
+      layer->flags.skip = true;
     }
 
     if (IS_RGB_FORMAT(layer->input_buffer.format) && hwc_layer->IsScalingPresent()) {
